@@ -20,6 +20,9 @@ htmlcov/
 backups/
 *.zip
 
+# Local database backups
+local_backups/
+
 # Editors and operating systems
 .vscode/
 .idea/

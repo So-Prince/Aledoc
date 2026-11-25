@@ -175,21 +175,47 @@ before any real-world deployment.
 ```text
 aledoc_backend_foundation/
 ├── app/
-│   ├── main.py
-│   ├── config.py
-│   ├── database.py
-│   ├── models.py
-│   ├── permissions.py
-│   ├── schemas.py
-│   ├── email_service.py
-│   ├── cli.py
-│   └── routers/
 ├── migrations/
-│   ├── env.py
-│   └── versions/
+├── scripts/
+│   ├── backup_database.py
+│   └── verify_restore.py
 ├── tests/
 ├── alembic.ini
 ├── requirements.txt
 ├── .env.example
 ├── .gitignore
 └── README.md
+```
+
+## 4. Database backup and recovery
+
+### Create a backup
+
+Run from the project root:
+
+```bash
+python scripts/backup_database.py
+```
+
+The script creates a timestamped backup in `local_backups/` and checks database integrity.
+
+### Verify a backup
+
+Use the latest backup and a new restore filename:
+
+```bash
+BACKUP_FILE="$(ls -t local_backups/aledoc_backup_*.db | head -n 1)"
+python scripts/verify_restore.py --source "$BACKUP_FILE" --target "local_backups/restore_test_$(date +%Y%m%d_%H%M%S).db"
+```
+
+The restore test checks database integrity, foreign keys, table names, and record counts. A successful test displays `RESTORE TEST PASSED`.
+
+### Backup precautions
+
+- Keep backups out of Git.
+- Restrict access to backup files because they contain sensitive application data.
+- Keep a copy in separate, secure storage.
+- Never restore over the active database during a test.
+- Test recovery periodically.
+
+These scripts support development recovery testing. They are not a complete production disaster-recovery system.
