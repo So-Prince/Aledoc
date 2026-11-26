@@ -186,6 +186,12 @@ def create_hospital(args) -> None:
 
 
 def add_hospital_member(args) -> None:
+    if args.role not in VALID_HOSPITAL_ROLES:
+        raise SystemExit(
+            "Invalid hospital role. Choose one of: "
+            + ", ".join(sorted(VALID_HOSPITAL_ROLES))
+        )
+
     verify_database_migrations()
 
     db = SessionLocal()

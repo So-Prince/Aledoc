@@ -133,3 +133,44 @@ class NotificationView(BaseModel):
     resource_id: int | None
     is_read: bool
     created_at: str
+
+
+class DepartmentCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=1000)
+
+    @field_validator("name")
+    @classmethod
+    def clean_department_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Department name is required.")
+        return value
+
+
+class DepartmentResponse(BaseModel):
+    id: int
+    hospital_id: int
+    name: str
+    description: str
+    is_active: bool
+
+
+class DepartmentAssignmentCreateRequest(BaseModel):
+    email: EmailStr
+    role: str = Field(
+        pattern=(
+            r"^(department_lead|clinician|nurse|technician|"
+            r"pharmacist|administrative_staff)$"
+        )
+    )
+
+
+class DepartmentAssignmentResponse(BaseModel):
+    id: int
+    department_id: int
+    user_id: int
+    staff_name: str
+    staff_email: EmailStr
+    role: str
+    is_active: bool

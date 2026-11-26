@@ -28,6 +28,7 @@ from app.security import (
     hash_session_token,
     session_expiry,
 )
+from app.permissions import notify_hospital_members
 
 
 def _make_user(db, *, email, role):
@@ -664,3 +665,249 @@ def test_unrelated_hospital_cannot_view_consented_referral():
     )
 
     assert outsider_access.status_code == 404
+
+
+def test_duplicate_patient_link_request_updates_existing_link():
+    db = SessionLocal()
+
+    staff, token = _make_user(
+        db,
+        email="link-admin@example.com",
+        role="hospital_staff",
+    )
+
+    patient, _ = _make_user(
+        db,
+        email="link-patient@example.com",
+        role="patient",
+    )
+
+    hospital = _make_hospital(db, "Link Test Hospital")
+    _make_membership(db, staff, hospital, "hospital_admin")
+
+    hospital_id = hospital.id
+    patient_uid = patient.patient_uid
+
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    first = client.post(
+        f"/api/hospitals/{hospital_id}/patients",
+        headers=headers,
+        json={
+            "patient_uid": patient_uid,
+            "local_patient_id": "LOCAL-001",
+        },
+    )
+
+    second = client.post(
+        f"/api/hospitals/{hospital_id}/patients",
+        headers=headers,
+        json={
+            "patient_uid": patient_uid,
+            "local_patient_id": "LOCAL-UPDATED",
+        },
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    assert second.json()["local_patient_id"] == "LOCAL-UPDATED"
+
+
+def test_hospital_cannot_refer_patient_to_itself():
+    db = SessionLocal()
+
+    staff, token = _make_user(
+        db,
+        email="self-referral-admin@example.com",
+        role="hospital_staff",
+    )
+
+    patient, _ = _make_user(
+        db,
+        email="consenting-patient@example.com",
+        role="patient",
+    )
+
+    hospital = _make_hospital(db, "Self Referral Hospital")
+    _make_membership(db, staff, hospital, "hospital_admin")
+    _make_link(db, patient, hospital)
+
+    hospital_id = hospital.id
+    patient_uid = patient.patient_uid
+
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+
+    response = client.post(
+        f"/api/referrals?from_hospital_id={hospital_id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "patient_uid": patient_uid,
+            "to_hospital_id": hospital_id,
+            "reason": "Specialist assessment requested.",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "A referral must target a different hospital."
+    )
+
+
+
+def test_referral_notifications_only_reach_authorized_hospital_roles():
+    db = SessionLocal()
+
+    hospital = _make_hospital(db, "Notification Role Test Hospital")
+
+    recipients = {}
+
+    for role in (
+        "hospital_admin",
+        "doctor",
+        "referral_coordinator",
+        "staff",
+    ):
+        user, token = _make_user(
+            db,
+            email=f"notify-{role.replace('_', '-')}@example.com",
+            role="hospital_staff",
+        )
+        _make_membership(db, user, hospital, role)
+        recipients[role] = token
+
+    notify_hospital_members(
+        db,
+        hospital_id=hospital.id,
+        event_type="referral.received",
+        title="New incoming referral",
+        message="A patient has consented to a referral to your hospital.",
+        resource_type="referral",
+        resource_id=123,
+    )
+
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+
+    for role, token in recipients.items():
+        response = client.get(
+            "/api/notifications/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+
+        if role == "staff":
+            assert response.json() == []
+        else:
+            assert len(response.json()) == 1
+            assert response.json()[0]["event_type"] == "referral.received"
+
+
+def test_notification_referral_id_does_not_bypass_referral_authorization():
+    db = SessionLocal()
+
+    patient, patient_token = _make_user(
+        db,
+        email="resource-patient@example.com",
+        role="patient",
+    )
+
+    source_admin, source_token = _make_user(
+        db,
+        email="resource-source-admin@example.com",
+        role="hospital_staff",
+    )
+
+    destination_admin, destination_token = _make_user(
+        db,
+        email="resource-destination-admin@example.com",
+        role="hospital_staff",
+    )
+
+    destination_staff, staff_token = _make_user(
+        db,
+        email="notify-destination-staff@example.com",
+        role="hospital_staff",
+    )
+
+    source = _make_hospital(db, "Resource Source Hospital")
+    destination = _make_hospital(db, "Resource Destination Hospital")
+
+    _make_membership(db, source_admin, source, "hospital_admin")
+    _make_membership(db, destination_admin, destination, "hospital_admin")
+    _make_membership(db, destination_staff, destination, "staff")
+    _make_link(db, patient, source)
+
+    patient_uid = patient.patient_uid
+    source_id = source.id
+    destination_id = destination.id
+    destination_id_for_notification = destination.id
+
+    db.commit()
+    db.close()
+
+    client = TestClient(app)
+
+    created = client.post(
+        f"/api/referrals?from_hospital_id={source_id}",
+        headers={"Authorization": f"Bearer {source_token}"},
+        json={
+            "patient_uid": patient_uid,
+            "to_hospital_id": destination_id,
+            "reason": "Specialist assessment requested.",
+        },
+    )
+
+    assert created.status_code == 201
+    referral_id = created.json()["id"]
+
+    consent = client.post(
+        f"/api/referrals/{referral_id}/consent",
+        headers={"Authorization": f"Bearer {patient_token}"},
+        json={"consent": True},
+    )
+
+    assert consent.status_code == 200
+
+    # Simulate an already-existing or otherwise disclosed notification
+    # containing the referral ID. The ID must not grant access.
+    db = SessionLocal()
+    db.add(
+        Notification(
+            recipient_user_id=destination_staff.id,
+            hospital_id=destination_id_for_notification,
+            event_type="referral.received",
+            title="Referral notification",
+            message="A referral notification was received.",
+            resource_type="referral",
+            resource_id=referral_id,
+        )
+    )
+    db.commit()
+    db.close()
+
+    notifications = client.get(
+        "/api/notifications/me",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+
+    assert notifications.status_code == 200
+    assert len(notifications.json()) == 1
+    assert notifications.json()[0]["resource_id"] == referral_id
+
+    denied = client.get(
+        f"/api/referrals/{referral_id}",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+
+    assert denied.status_code == 404

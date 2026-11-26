@@ -39,6 +39,13 @@ HOSPITAL_PERMISSIONS = {
 
 HOSPITAL_ROLES = set(HOSPITAL_PERMISSIONS)
 
+# Referral notifications go only to roles permitted to view referrals.
+HOSPITAL_NOTIFICATION_ROLES = {
+    role
+    for role, permissions in HOSPITAL_PERMISSIONS.items()
+    if "view_referrals" in permissions
+}
+
 
 def require_hospital_membership(
     db: Session,
@@ -150,6 +157,7 @@ def notify_hospital_members(
         .join(Hospital, Hospital.id == HospitalMembership.hospital_id)
         .where(
             HospitalMembership.hospital_id == hospital_id,
+            HospitalMembership.role.in_(HOSPITAL_NOTIFICATION_ROLES),
             HospitalMembership.is_active.is_(True),
             Hospital.is_active.is_(True),
             User.role == "hospital_staff",

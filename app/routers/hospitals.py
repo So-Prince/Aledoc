@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -225,7 +226,9 @@ def link_patient(
         )
     )
 
-    if link is None:
+    creating_link = link is None
+
+    if creating_link:
         link = PatientHospitalLink(
             patient_id=patient.id,
             hospital_id=hospital_id,
@@ -246,7 +249,30 @@ def link_patient(
         resource_id=patient.id,
     )
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        # A concurrent request may have created this link after
+        # our initial lookup. Return a controlled conflict instead
+        # of exposing a database integrity error.
+        if creating_link:
+            existing_link = db.scalar(
+                select(PatientHospitalLink).where(
+                    PatientHospitalLink.patient_id == patient.id,
+                    PatientHospitalLink.hospital_id == hospital_id,
+                )
+            )
+
+            if existing_link is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Patient is already linked to this hospital.",
+                )
+
+        raise
+
     db.refresh(link)
 
     return PatientLinkResponse(
