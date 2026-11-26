@@ -1,5 +1,14 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
@@ -77,7 +86,14 @@ class HospitalMembership(Base):
 
 class PatientHospitalLink(Base):
     __tablename__ = "patient_hospital_links"
-    __table_args__ = (UniqueConstraint("patient_id", "hospital_id", name="uq_patient_hospital"),)
+    __table_args__ = (
+    UniqueConstraint("patient_id", "hospital_id", name="uq_patient_hospital"),
+    UniqueConstraint(
+        "id",
+        "hospital_id",
+        name="uq_patient_hospital_link_id_hospital",
+    ),
+)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     patient_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
@@ -187,6 +203,233 @@ class StaffDepartmentAssignment(Base):
         default=True,
         nullable=False,
     )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        nullable=False,
+    )
+
+class PatientEncounter(Base):
+    __tablename__ = "patient_encounters"
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["patient_hospital_link_id", "hospital_id"],
+            [
+                "patient_hospital_links.id",
+                "patient_hospital_links.hospital_id",
+            ],
+            name="fk_patient_encounter_link_hospital",
+            ondelete="CASCADE",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    patient_hospital_link_id: Mapped[int] = mapped_column(
+    Integer,
+    index=True,
+    nullable=False,
+)
+
+    hospital_id: Mapped[int] = mapped_column(
+        ForeignKey("hospitals.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    department_id: Mapped[int] = mapped_column(
+        ForeignKey("departments.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+
+    created_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+
+    attending_clinician_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    encounter_type: Mapped[str] = mapped_column(
+        String(60),
+        default="general",
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="scheduled",
+        nullable=False,
+    )
+
+    scheduled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False),
+        nullable=True,
+    )
+
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False),
+        nullable=True,
+    )
+
+    administrative_note: Mapped[str] = mapped_column(
+        Text,
+        default="",
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class EncounterCareTeam(Base):
+    __tablename__ = "encounter_care_team"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "encounter_id",
+            "user_id",
+            name="uq_encounter_care_team_user",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    encounter_id: Mapped[int] = mapped_column(
+        ForeignKey("patient_encounters.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    assigned_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    responsibility: Mapped[str] = mapped_column(
+        String(80),
+        default="care_team_member",
+        nullable=False,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        nullable=False,
+    )
+
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False),
+        nullable=True,
+    )
+
+
+class ClinicalNote(Base):
+    __tablename__ = "clinical_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    encounter_id: Mapped[int] = mapped_column(
+        ForeignKey("patient_encounters.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    author_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+
+    note_type: Mapped[str] = mapped_column(
+        String(40),
+        default="clinical",
+        nullable=False,
+    )
+
+    content: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        nullable=False,
+    )
+
+
+class EncounterObservation(Base):
+    __tablename__ = "encounter_observations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    encounter_id: Mapped[int] = mapped_column(
+        ForeignKey("patient_encounters.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    recorded_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=False,
+    )
+
+    observation_type: Mapped[str] = mapped_column(
+        String(60),
+        nullable=False,
+    )
+
+    value: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+    )
+
+    unit: Mapped[str] = mapped_column(
+        String(30),
+        default="",
+        nullable=False,
+    )
+
+    measured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=utcnow,
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False),
         default=utcnow,

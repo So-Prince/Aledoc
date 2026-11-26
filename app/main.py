@@ -1,11 +1,14 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers.departments import router as departments_router
+
 from app.config import settings
 from app.routers.auth import router as auth_router
 from app.routers.hospitals import router as hospitals_router
 from app.routers.referrals import router as referrals_router
 from app.routers.notifications import router as notifications_router
+from app.routers.departments import router as departments_router
+from app.routers.encounters import router as encounters_router
 
 
 app = FastAPI(
@@ -30,6 +33,7 @@ app.include_router(hospitals_router)
 app.include_router(referrals_router)
 app.include_router(notifications_router)
 app.include_router(departments_router)
+app.include_router(encounters_router)
 
 
 @app.get("/health", tags=["system"])

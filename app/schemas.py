@@ -1,16 +1,119 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-# from app.schemas import (
-#     RegisterRequest,
-#     VerifyEmailRequest,
-#     LoginRequest,
-#     AuthResponse,
-#     UserResponse,
-#     ForgotPasswordRequest,
-#     ResetPasswordRequest,
-#     StaffActivationRequest,
-#     StaffActivationVerifyRequest,
-# )
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+class EncounterCreateRequest(BaseModel):
+    patient_uid: str = Field(min_length=5, max_length=40)
+    department_id: int = Field(gt=0)
+    encounter_type: str = Field(default="general", min_length=2, max_length=60)
+    scheduled_at: datetime | None = None
+    administrative_note: str = Field(default="", max_length=2000)
+
+
+class EncounterUpdateRequest(BaseModel):
+    status: Literal["scheduled", "in_progress", "completed", "cancelled"] | None = None
+    attending_clinician_email: EmailStr | None = None
+    administrative_note: str | None = Field(default=None, max_length=2000)
+
+
+class EncounterResponse(BaseModel):
+    id: int
+    patient_uid: str
+    patient_name: str
+    department_id: int
+    department_name: str
+    hospital_id: int
+    created_by_user_id: int
+    encounter_type: str
+    status: str
+    scheduled_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    administrative_note: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CareTeamAssignmentRequest(BaseModel):
+    email: EmailStr
+    responsibility: str = Field(
+        default="care_team_member",
+        min_length=2,
+        max_length=80,
+    )
+
+
+class CareTeamAssignmentResponse(BaseModel):
+    id: int
+    encounter_id: int
+    user_id: int
+    staff_name: str
+    staff_email: EmailStr
+    responsibility: str
+    is_active: bool
+    assigned_at: datetime
+
+
+class ClinicalNoteCreateRequest(BaseModel):
+    note_type: Literal["clinical", "progress", "assessment", "nursing", "technical"] = "clinical"
+    content: str = Field(min_length=1, max_length=20000)
+
+    @field_validator("content")
+    @classmethod
+    def validate_note_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Clinical note content cannot be empty.")
+        return value
+
+
+class ClinicalNoteResponse(BaseModel):
+    id: int
+    encounter_id: int
+    author_user_id: int
+    author_name: str
+    note_type: str
+    content: str
+    created_at: datetime
+
+
+class ObservationCreateRequest(BaseModel):
+    observation_type: Literal[
+        "temperature",
+        "blood_pressure",
+        "pulse",
+        "respiratory_rate",
+        "oxygen_saturation",
+        "weight",
+        "height",
+        "blood_glucose",
+        "other",
+    ]
+    value: str = Field(min_length=1, max_length=120)
+    unit: str = Field(default="", max_length=30)
+    measured_at: datetime | None = None
+
+    @field_validator("value")
+    @classmethod
+    def validate_observation_value(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Observation value is required.")
+        return value
+
+
+class ObservationResponse(BaseModel):
+    id: int
+    encounter_id: int
+    recorded_by_user_id: int
+    recorder_name: str
+    observation_type: str
+    value: str
+    unit: str
+    measured_at: datetime
+    created_at: datetime
+
 
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
