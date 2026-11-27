@@ -1,0 +1,3 @@
+pip install -r requirement.txt, 
+then uvicorn main:app --reload, 
+and open localhost:8000.

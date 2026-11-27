@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AleDoc</title><style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f7f6;color:#1d2b27}
+header{background:#0f766e;color:#fff;padding:12px 16px;font-weight:600}
+main{max-width:640px;margin:auto;padding:12px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+nav button,.btn{background:#fff;border:1px solid #0f766e;color:#0f766e;border-radius:8px;padding:6px 10px}
+nav button.on,.btn{background:#0f766e;color:#fff}
+.card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0001}
+input,select,textarea{width:100%;box-sizing:border-box;padding:8px;margin:4px 0;border:1px solid #ccd;border-radius:6px}
+small{color:#667}
+</style></head><body><header>AleDoc</header><main id="app"></main>
+<script>
+let T=localStorage.t||"",tab="dash",room="general",lang=localStorage.lang||"en";
+const $=s=>document.querySelector(s);
+async function api(p,m="GET",b){try{const r=await fetch("/api/"+p,{method:m,headers:{"Content-Type":"application/json",Authorization:"Bearer "+T},body:b?JSON.stringify(b):undefined});
+ if(!r.ok){const e=await r.json().catch(()=>({}));throw e.detail||"Error"}const j=await r.json();localStorage["c_"+p]=JSON.stringify(j);return j}
+ catch(e){if(e instanceof TypeError&&localStorage["c_"+p])return JSON.parse(localStorage["c_"+p]);throw e}} // basic offline: serve last cached GET
+const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function auth(msg=""){$("#app").innerHTML=`<div class=card><h3>Welcome</h3><small>${msg}</small>
+<input id=n placeholder="Name (register only)"><input id=e placeholder=Email><input id=p type=password placeholder=Password><input id=sk placeholder="Staff key (hospital staff only)"><input id=hid type=number placeholder="Hospital ID (staff only)">
+<button class=btn onclick=go('login')>Log in</button> <button class=btn onclick=go('register')>Register</button></div>`}
+async function go(k){try{const b={email:$("#e").value,password:$("#p").value};if(k=="register"){b.name=$("#n").value;if($("#sk").value){b.staff_key=$("#sk").value;b.hospital_id=+$("#hid").value}}
+ const r=await api(k,"POST",b);T=localStorage.t=r.token;localStorage.staff=(await api("me")).staff_hospital_id?"1":"";show()}catch(e){auth(e)}}
+const tabs={dash:"Dashboard",rec:"Records",lab:"Labs",bmi:"BMI",chat:"Community",doc:"Consult",bls:"BLS",well:"Wellness",hist:"Activity",hosp:"Hospitals",ref:"Referrals"};
+async function show(){if(!T)return auth();
+ $("#app").innerHTML="<nav>"+Object.entries(tabs).filter(([k])=>k!="ref"||localStorage.staff=="1").map(([k,v])=>`<button class="${k==tab?'on':''}" onclick="tab='${k}';show()">${v}</button>`).join("")+
+ `<button onclick="T=localStorage.t='';auth()">Logout</button></nav><div id=v></div>`;
+ try{await views[tab]()}catch(e){if(e=="Not logged in")auth();else $("#v").innerHTML=esc(e)}}
+const list=(a,f)=>a.map(x=>`<div class=card>${f(x)}</div>`).join("");
+const views={
+async dash(){const d=await api("dashboard");$("#v").innerHTML=`<div class=card><b>Your ID: ${d.uid}</b><br>Records: ${d.records} | Labs: ${d.labs} | Logins: ${d.logins}<br>Latest BMI: ${d.latest_bmi??"-"}</div>
+<div class=card><small>Language for chat (UI translation is a next step)</small><select onchange="lang=localStorage.lang=this.value;api('me','PUT',{language:this.value})">${["en","fr","ig","yo","ha","pcm"].map(l=>`<option ${l==lang?"selected":""}>${l}</option>`)}</select></div>`},
+async rec(){const r=await api("records");$("#v").innerHTML=`<div class=card><input id=t placeholder="Title (e.g. Malaria 2025)"><textarea id=n placeholder=Notes></textarea><button class=btn onclick="api('records','POST',{title:$('#t').value,note:$('#n').value}).then(show)">Add</button></div>`+list(r,x=>`<b>${esc(x.a)}</b><br>${esc(x.text)}<br><small>${x.at.slice(0,10)}</small>`)},
+async lab(){const r=await api("labs");$("#v").innerHTML=`<div class=card><small>Try: fasting glucose, hemoglobin, wbc, total cholesterol, creatinine</small><input id=t placeholder=Test><input id=v type=number step=any placeholder=Value><input id=u placeholder=Unit><button class=btn onclick="api('labs','POST',{test:$('#t').value,value:+$('#v').value,unit:$('#u').value}).then(x=>{alert(x.flag+'. '+x.note);show()})">Interpret</button></div>`+list(r,x=>`<b>${esc(x.a)}</b>: ${x.c} ${esc((x.b||"").split("|")[1])}<br>${esc((x.b||"").split("|")[0])}`)},
+async bmi(){const r=await api("vitals");$("#v").innerHTML=`<div class=card><input id=w type=number placeholder="Weight kg"><input id=h type=number placeholder="Height cm"><button class=btn onclick="api('vitals','POST',{weight_kg:+$('#w').value,height_cm:+$('#h').value}).then(x=>{alert('BMI '+x.bmi+' ('+x.category+')');show()})">Check</button></div>`+list(r,x=>`BMI ${x.c} (${esc(x.a)}) <small>${x.at.slice(0,10)}</small>`)},
+async chat(){const m=await api("chat/"+room);$("#v").innerHTML=`<select onchange="room=this.value;show()">${["general","maternal-health","diabetes","mental-health"].map(r=>`<option ${r==room?"selected":""}>${r}</option>`)}</select>`+list(m,x=>`<b>${esc(x.who)}</b>: ${esc(x.text)}`)+`<input id=m placeholder="Message"><button class=btn onclick="api('chat/'+room,'POST',{text:$('#m').value}).then(show)">Send</button> <small>Voice chat: planned (WebRTC)</small>`},
+async doc(){const c=await api("consultants");$("#v").innerHTML=list(c,x=>`<b>${esc(x.name)}</b> - ${esc(x.specialty)}<br>₦${x.fee} <button class=btn onclick="api('payments','POST',{consultant_id:${x.id}}).then(r=>r.authorization_url?location.href=r.authorization_url:alert('Booked (simulated payment): '+r.consultant)).catch(alert)">Book</button>`)},
+async bls(){const b=await api("bls");$("#v").innerHTML=`<div class=card><b>${b.title}</b><ol>${b.steps.map(s=>`<li>${s}</li>`).join("")}</ol><small>${b.note}</small></div>`},
+async well(){const w=await api("wellness");$("#v").innerHTML=list(w,x=>`<b>${x.type}</b>: ${x.name} (${x.minutes} min)`)},
+async hist(){const a=await api("activity");$("#v").innerHTML=list(a,x=>`${esc(x.text)} <small>${x.at.replace("T"," ").slice(0,16)}</small>`)},
+async hosp(){const my=await api("my-referrals");$("#v").innerHTML=`<div class=card><input id=q placeholder="Search name or area"><button class=btn onclick="hs()">Search</button> <button class=btn onclick="near()">Near me</button></div><div id=hl></div>`+(my.length?"<h4>My referrals</h4>"+list(my,x=>`${esc(x.from)} → ${esc(x.to)}: <b>${x.status}</b>`+(x.status=="awaiting_consent"?`<br><small>Allow this hospital to share your records with the receiving hospital?</small><br><button class=btn onclick="cs(${x.id},true)">Allow</button> <button class=btn onclick="cs(${x.id},false)">Refuse</button>`:"")):"");hs()},
+async ref(){const [pt,inb,out,h]=await Promise.all([api("patients"),api("referrals?box=in"),api("referrals?box=out"),api("hospitals")]);
+$("#v").innerHTML=`<div class=card><b>New referral</b><select id=pu>${pt.map(x=>`<option value=${x.uid}>${esc(x.name)} (${x.uid})</option>`)}</select><select id=th>${h.map(x=>`<option value=${x.id}>${esc(x.name)}</option>`)}</select><textarea id=rs placeholder="Reason / clinical summary"></textarea><button class=btn onclick="api('referrals','POST',{patient_uid:$('#pu').value,to_hospital_id:+$('#th').value,reason:$('#rs').value}).then(show).catch(alert)">Send referral</button></div><h4>Incoming</h4>`+list(inb,x=>rf(x,1))+`<h4>Outgoing</h4>`+list(out,x=>rf(x,0))}};
+let pos=null;
+function near(){navigator.geolocation.getCurrentPosition(p=>{pos=[p.coords.latitude,p.coords.longitude];hs()},()=>alert("Location permission denied"))}
+async function hs(){let u="hospitals?q="+encodeURIComponent($("#q")?.value||"");if(pos)u+=`&lat=${pos[0]}&lng=${pos[1]}`;const h=await api(u);
+ $("#hl").innerHTML=list(h,x=>`<b>${esc(x.name)}</b> - ${esc(x.area)} ${x.km!=null?`<small>${x.km} km away</small>`:""}<br><small>ID ${x.id}</small> <button class=btn onclick="pick(${x.id})">Choose</button>`)}
+function pick(id){const p=prompt("Your patient ID at this hospital (optional)")||"";api("me","PUT",{hospital_id:id,hospital_pid:p}).then(()=>alert("Saved")).catch(alert)}
+const rf=(x,i)=>`<b>${esc(x.patient_name)}</b> (${x.patient_uid})<br>${esc(x.from)} → ${esc(x.to)}<br>${esc(x.reason)}<br><small>${x.status} ${esc(x.note)}</small><br>`+(i&&x.status=="pending"?`<button class=btn onclick="rsp(${x.id},'accept')">Accept</button> <button class=btn onclick="rsp(${x.id},'decline')">Decline</button>`:"")+(x.status=="accepted"?`<button class=btn onclick="vr(${x.id})">View records</button>`:"");
+const rsp=(id,a)=>api(`referrals/${id}/respond`,"POST",{action:a,note:prompt("Note (optional)")||""}).then(show).catch(alert);
+async function vr(id){const r=await api(`referrals/${id}/record`);$("#v").insertAdjacentHTML("afterbegin",`<div class=card><b>${esc(r.name)} (${r.uid})</b><br>Reason: ${esc(r.reason)}<br><b>Records</b><br>${r.records.map(x=>esc(x.a)+": "+esc(x.text)).join("<br>")||"-"}<br><b>Labs</b><br>${r.labs.map(x=>esc(x.a)+" "+x.c+" ("+esc(x.b.split("|")[0])+")").join("<br>")||"-"}<br><b>BMI</b> ${r.vitals.map(x=>x.c).join(", ")||"-"}</div>`)}
+const cs=(id,g)=>api(`my-referrals/${id}/consent`,"POST",{grant:g}).then(show).catch(alert);
+const ref0=new URLSearchParams(location.search).get("reference");
+if(ref0&&T){history.replaceState({},"","/");api("payments/verify/"+ref0).then(r=>alert("Payment "+r.status+": "+r.consultant)).catch(()=>{})}
+show();
+</script></body></html>
