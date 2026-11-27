@@ -234,3 +234,7 @@ See `docs/clinical_modules.md` for module record types, required detail keys, en
 New migration: `b81e2f4c9a71` (after `7a2e91c4b630`).
 
 This migration is forward-only. Do not downgrade it or remove clinical data. This is a development prototype, not approved for live clinical use.
+
+## Hospital finance subsystem
+
+See [`docs/finance_system.md`](docs/finance_system.md) for the hospital finance architecture, accounting flows, role permissions, API endpoints, Paystack setup, dashboard definitions and current limitations.

@@ -13,14 +13,15 @@ from app.routers.service_request_config import router as service_request_config_
 from app.routers.service_requests import router as service_requests_router
 from app.routers.medical_records import router as medical_records_router
 from app.routers.clinical_modules import router as clinical_modules_router
+from app.routers.finance import router as finance_router
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="3.0.0",
+    version="3.1.0",
     description=(
         "AleDoc secure backend foundation. "
-        "Development prototype; not approved for clinical deployment."
+        "Development prototype with department clinical modules and hospital finance; not approved for clinical deployment."
     ),
 )
 
@@ -42,6 +43,7 @@ app.include_router(service_request_config_router)
 app.include_router(service_requests_router)
 app.include_router(medical_records_router)
 app.include_router(clinical_modules_router)
+app.include_router(finance_router)
 
 
 @app.get("/health", tags=["system"])
@@ -49,5 +51,5 @@ def health():
     return {
         "status": "ok",
         "service": "aledoc-api",
-        "version": "3.0.0",
+        "version": "3.1.0",
     }

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     smtp_from: str = "AleDoc <no-reply@example.com>"
     smtp_use_tls: bool = True
 
+    # Optional Paystack integration. Keep the secret only in the server environment.
+    paystack_secret_key: str = ""
+
     otp_expire_minutes: int = 10
     otp_resend_seconds: int = 60
     otp_max_attempts: int = 5

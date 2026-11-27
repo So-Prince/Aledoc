@@ -45,6 +45,9 @@ DEPARTMENT_ROLES = {
     "physiotherapist",
     "surgeon",
     "emergency_clinician",
+    "finance_officer",
+    "accountant",
+    "cashier",
 }
 
 

@@ -278,7 +278,8 @@ class DepartmentAssignmentCreateRequest(BaseModel):
             r"^(department_lead|clinician|nurse|technician|pharmacist|"
             r"administrative_staff|medical_records_officer|"
             r"laboratory_technician|radiologist|blood_bank_technician|"
-            r"physiotherapist|surgeon|emergency_clinician)$"
+            r"physiotherapist|surgeon|emergency_clinician|"
+            r"finance_officer|accountant|cashier)$"
         )
     )
 
@@ -596,4 +597,128 @@ class ClinicalModuleEventResponse(BaseModel):
     previous_status: str | None
     new_status: str | None
     note: str
+    created_at: datetime
+
+# ---------------------------------------------------------------------
+# Hospital finance schemas. Amounts are integer minor units (kobo).
+# ---------------------------------------------------------------------
+
+class FinanceInvoiceItemCreateRequest(BaseModel):
+    department_id: int = Field(gt=0)
+    clinical_module_record_id: int | None = Field(default=None, gt=0)
+    description: str = Field(min_length=2, max_length=240)
+    quantity: int = Field(default=1, ge=1, le=10000)
+    unit_price_minor: int = Field(ge=0, le=2_000_000_000)
+
+    @field_validator("description")
+    @classmethod
+    def normalize_finance_description(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Description is required.")
+        return value
+
+
+class FinanceInvoiceCreateRequest(BaseModel):
+    patient_hospital_link_id: int = Field(gt=0)
+    description: str = Field(default="", max_length=500)
+    due_at: datetime | None = None
+    discount_minor: int = Field(default=0, ge=0, le=2_000_000_000)
+    items: list[FinanceInvoiceItemCreateRequest] = Field(min_length=1, max_length=100)
+
+
+class FinanceAllocationInput(BaseModel):
+    invoice_item_id: int = Field(gt=0)
+    amount_minor: int = Field(gt=0, le=2_000_000_000)
+
+
+class FinanceManualPaymentCreateRequest(BaseModel):
+    invoice_id: int = Field(gt=0)
+    amount_minor: int = Field(gt=0, le=2_000_000_000)
+    payment_method: Literal["cash", "bank_transfer", "pos"]
+    external_reference: str = Field(min_length=2, max_length=120)
+    allocations: list[FinanceAllocationInput] = Field(min_length=1, max_length=100)
+
+
+class FinancePaystackInitializeRequest(BaseModel):
+    amount_minor: int = Field(gt=0, le=2_000_000_000)
+    allocations: list[FinanceAllocationInput] = Field(min_length=1, max_length=100)
+
+
+class FinanceExpenseCreateRequest(BaseModel):
+    department_id: int | None = Field(default=None, gt=0)
+    patient_hospital_link_id: int | None = Field(default=None, gt=0)
+    category: str = Field(min_length=2, max_length=80)
+    description: str = Field(min_length=2, max_length=500)
+    vendor: str = Field(default="", max_length=180)
+    amount_minor: int = Field(gt=0, le=2_000_000_000)
+    incurred_at: datetime | None = None
+
+    @field_validator("category", "description", "vendor")
+    @classmethod
+    def normalize_finance_text(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class FinanceExpensePaymentRequest(BaseModel):
+    payment_reference: str = Field(min_length=2, max_length=120)
+
+
+class FinanceInvoiceResponse(BaseModel):
+    id: int
+    hospital_id: int
+    patient_hospital_link_id: int
+    invoice_number: str
+    currency: str
+    subtotal_minor: int
+    discount_minor: int
+    total_minor: int
+    paid_minor: int
+    balance_minor: int
+    status: str
+    description: str
+    issued_at: datetime | None
+    due_at: datetime | None
+    created_at: datetime
+    items: list[dict[str, Any]]
+
+
+class FinancePaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    hospital_id: int
+    invoice_id: int
+    patient_hospital_link_id: int
+    provider: str
+    payment_method: str
+    provider_reference: str
+    external_reference: str
+    amount_minor: int
+    currency: str
+    status: str
+    paid_at: datetime | None
+    created_at: datetime
+
+
+class FinanceExpenseResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    hospital_id: int
+    department_id: int | None
+    patient_hospital_link_id: int | None
+    category: str
+    description: str
+    vendor: str
+    amount_minor: int
+    currency: str
+    status: str
+    payment_reference: str
+    created_by_user_id: int
+    approved_by_user_id: int | None
+    paid_by_user_id: int | None
+    incurred_at: datetime
+    approved_at: datetime | None
+    paid_at: datetime | None
     created_at: datetime

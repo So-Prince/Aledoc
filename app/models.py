@@ -1129,3 +1129,270 @@ class ClinicalModuleEvent(Base):
         default=utcnow,
         nullable=False,
     )
+
+
+# ---------------------------------------------------------------------
+# Hospital finance: invoices, receipts, allocations, expenses and ledger
+# Monetary amounts are stored as integer minor units (NGN kobo).
+# ---------------------------------------------------------------------
+
+class FinanceAccount(Base):
+    __tablename__ = "finance_accounts"
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "code", name="uq_finance_account_hospital_code"),
+        UniqueConstraint("id", "hospital_id", name="uq_finance_account_id_hospital"),
+        ForeignKeyConstraint(
+            ["department_id", "hospital_id"],
+            ["departments.id", "departments.hospital_id"],
+            name="fk_finance_account_department_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "account_type IN ('asset', 'liability', 'equity', 'revenue', 'expense')",
+            name="ck_finance_account_type",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    department_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    account_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+
+
+class FinanceInvoice(Base):
+    __tablename__ = "finance_invoices"
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "invoice_number", name="uq_finance_invoice_number_hospital"),
+        UniqueConstraint("id", "hospital_id", name="uq_finance_invoice_id_hospital"),
+        ForeignKeyConstraint(
+            ["patient_hospital_link_id", "hospital_id"],
+            ["patient_hospital_links.id", "patient_hospital_links.hospital_id"],
+            name="fk_finance_invoice_patient_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("subtotal_minor >= 0 AND total_minor >= 0", name="ck_finance_invoice_amounts_nonnegative"),
+        CheckConstraint("currency = 'NGN'", name="ck_finance_invoice_currency_ngn"),
+        CheckConstraint("status IN ('draft', 'issued', 'partially_paid', 'paid', 'void')", name="ck_finance_invoice_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    patient_hospital_link_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    invoice_number: Mapped[str] = mapped_column(String(40), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN", nullable=False)
+    subtotal_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
+    description: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    issued_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class FinanceInvoiceItem(Base):
+    __tablename__ = "finance_invoice_items"
+    __table_args__ = (
+        UniqueConstraint("id", "hospital_id", name="uq_finance_invoice_item_id_hospital"),
+        ForeignKeyConstraint(
+            ["invoice_id", "hospital_id"],
+            ["finance_invoices.id", "finance_invoices.hospital_id"],
+            name="fk_finance_invoice_item_invoice_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["department_id", "hospital_id"],
+            ["departments.id", "departments.hospital_id"],
+            name="fk_finance_invoice_item_department_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["clinical_module_record_id", "hospital_id"],
+            ["clinical_module_records.id", "clinical_module_records.hospital_id"],
+            name="fk_finance_invoice_item_clinical_record_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("quantity > 0 AND unit_price_minor >= 0 AND line_total_minor >= 0", name="ck_finance_invoice_item_amounts"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    invoice_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    department_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    clinical_module_record_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    description: Mapped[str] = mapped_column(String(240), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    unit_price_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_total_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+
+
+class FinancePayment(Base):
+    __tablename__ = "finance_payments"
+    __table_args__ = (
+        UniqueConstraint("id", "hospital_id", name="uq_finance_payment_id_hospital"),
+        UniqueConstraint("provider", "provider_reference", name="uq_finance_payment_provider_reference"),
+        ForeignKeyConstraint(
+            ["invoice_id", "hospital_id"],
+            ["finance_invoices.id", "finance_invoices.hospital_id"],
+            name="fk_finance_payment_invoice_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["patient_hospital_link_id", "hospital_id"],
+            ["patient_hospital_links.id", "patient_hospital_links.hospital_id"],
+            name="fk_finance_payment_patient_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("amount_minor > 0", name="ck_finance_payment_amount_positive"),
+        CheckConstraint("currency = 'NGN'", name="ck_finance_payment_currency_ngn"),
+        CheckConstraint("status IN ('pending', 'succeeded', 'failed')", name="ck_finance_payment_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    invoice_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    patient_hospital_link_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(30), nullable=False)
+    provider_reference: Mapped[str] = mapped_column(String(100), nullable=False)
+    external_reference: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    recorded_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+
+
+class FinancePaymentAllocation(Base):
+    __tablename__ = "finance_payment_allocations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["payment_id", "hospital_id"],
+            ["finance_payments.id", "finance_payments.hospital_id"],
+            name="fk_finance_payment_allocation_payment_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["invoice_item_id", "hospital_id"],
+            ["finance_invoice_items.id", "finance_invoice_items.hospital_id"],
+            name="fk_finance_payment_allocation_item_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["department_id", "hospital_id"],
+            ["departments.id", "departments.hospital_id"],
+            name="fk_finance_payment_allocation_department_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("amount_minor > 0", name="ck_finance_payment_allocation_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    payment_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    invoice_item_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    department_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class FinanceExpense(Base):
+    __tablename__ = "finance_expenses"
+    __table_args__ = (
+        UniqueConstraint("id", "hospital_id", name="uq_finance_expense_id_hospital"),
+        ForeignKeyConstraint(
+            ["department_id", "hospital_id"],
+            ["departments.id", "departments.hospital_id"],
+            name="fk_finance_expense_department_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["patient_hospital_link_id", "hospital_id"],
+            ["patient_hospital_links.id", "patient_hospital_links.hospital_id"],
+            name="fk_finance_expense_patient_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("amount_minor > 0", name="ck_finance_expense_amount_positive"),
+        CheckConstraint("status IN ('submitted', 'approved', 'rejected', 'paid', 'void')", name="ck_finance_expense_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    department_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    patient_hospital_link_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    category: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    vendor: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="NGN", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="submitted", nullable=False)
+    payment_reference: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    approved_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    paid_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    incurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+
+
+class FinanceJournalEntry(Base):
+    __tablename__ = "finance_journal_entries"
+    __table_args__ = (
+        UniqueConstraint("hospital_id", "source_type", "source_id", "entry_type", name="uq_finance_journal_source_event"),
+        UniqueConstraint("id", "hospital_id", name="uq_finance_journal_id_hospital"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    source_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    entry_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    reference: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    posted_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=False), default=utcnow, nullable=False)
+
+
+class FinanceJournalLine(Base):
+    __tablename__ = "finance_journal_lines"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["journal_entry_id", "hospital_id"],
+            ["finance_journal_entries.id", "finance_journal_entries.hospital_id"],
+            name="fk_finance_journal_line_entry_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["account_id", "hospital_id"],
+            ["finance_accounts.id", "finance_accounts.hospital_id"],
+            name="fk_finance_journal_line_account_hospital",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["department_id", "hospital_id"],
+            ["departments.id", "departments.hospital_id"],
+            name="fk_finance_journal_line_department_hospital",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("debit_minor >= 0 AND credit_minor >= 0", name="ck_finance_journal_line_nonnegative"),
+        CheckConstraint("(debit_minor > 0 AND credit_minor = 0) OR (credit_minor > 0 AND debit_minor = 0)", name="ck_finance_journal_line_one_side"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id", ondelete="CASCADE"), index=True, nullable=False)
+    journal_entry_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    account_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    department_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    debit_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    credit_minor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    memo: Mapped[str] = mapped_column(String(240), default="", nullable=False)
