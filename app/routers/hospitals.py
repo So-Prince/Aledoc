@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -225,7 +225,25 @@ def link_patient(
             PatientHospitalLink.hospital_id == hospital_id,
         )
     )
+    duplicate_mrn = None
 
+    if payload.local_patient_id:
+        duplicate_mrn = db.scalar(
+            select(PatientHospitalLink).where(
+                PatientHospitalLink.hospital_id == hospital_id,
+                PatientHospitalLink.local_patient_id.is_not(None),
+                func.lower(
+                    func.trim(PatientHospitalLink.local_patient_id)
+                ) == payload.local_patient_id.lower(),
+                PatientHospitalLink.patient_id != patient.id,
+            )
+        )
+
+    if duplicate_mrn is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This Medical Record Number is already assigned in this hospital.",
+        )
     creating_link = link is None
 
     if creating_link:

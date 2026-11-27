@@ -30,6 +30,7 @@ router = APIRouter(
 )
 
 
+
 DEPARTMENT_ROLES = {
     "department_lead",
     "clinician",
@@ -37,7 +38,15 @@ DEPARTMENT_ROLES = {
     "technician",
     "pharmacist",
     "administrative_staff",
+    "medical_records_officer",
+    "laboratory_technician",
+    "radiologist",
+    "blood_bank_technician",
+    "physiotherapist",
+    "surgeon",
+    "emergency_clinician",
 }
+
 
 
 def require_department_admin(

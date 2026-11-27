@@ -9,6 +9,10 @@ from app.routers.referrals import router as referrals_router
 from app.routers.notifications import router as notifications_router
 from app.routers.departments import router as departments_router
 from app.routers.encounters import router as encounters_router
+from app.routers.service_request_config import router as service_request_config_router
+from app.routers.service_requests import router as service_requests_router
+from app.routers.medical_records import router as medical_records_router
+from app.routers.clinical_modules import router as clinical_modules_router
 
 
 app = FastAPI(
@@ -34,6 +38,10 @@ app.include_router(referrals_router)
 app.include_router(notifications_router)
 app.include_router(departments_router)
 app.include_router(encounters_router)
+app.include_router(service_request_config_router)
+app.include_router(service_requests_router)
+app.include_router(medical_records_router)
+app.include_router(clinical_modules_router)
 
 
 @app.get("/health", tags=["system"])

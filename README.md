@@ -219,3 +219,18 @@ The restore test checks database integrity, foreign keys, table names, and recor
 - Test recovery periodically.
 
 These scripts support development recovery testing. They are not a complete production disaster-recovery system.
+
+
+## Department clinical modules
+
+The backend now registers the nine department module APIs under:
+
+`/api/hospitals/{hospital_id}/clinical-modules/{module_code}`
+
+Supported module codes are `doctors`, `nursing`, `laboratory`, `pharmacy`, `radiology`, `blood_bank`, `physiotherapy`, `theatre`, and `emergency`.
+
+See `docs/clinical_modules.md` for module record types, required detail keys, endpoint examples, role rules, workflow transitions, and the current prototype limitations.
+
+New migration: `b81e2f4c9a71` (after `7a2e91c4b630`).
+
+This migration is forward-only. Do not downgrade it or remove clinical data. This is a development prototype, not approved for live clinical use.
