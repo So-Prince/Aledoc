@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-
+from sqlalchemy.sql.functions import FunctionElement
+from sqlalchemy.ext.compiler import compiles
 
 from sqlalchemy import (
     Boolean,
@@ -21,7 +22,27 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
+class NormalizedMRN(FunctionElement):
+    type = String()
+    inherit_cache = True
 
+
+@compiles(NormalizedMRN)
+def compile_normalized_mrn(element, compiler, **kw):
+    column = compiler.process(
+        list(element.clauses)[0],
+        **kw
+    )
+    return f"lower(trim({column}))"
+
+
+@compiles(NormalizedMRN, "postgresql")
+def compile_normalized_mrn_postgresql(element, compiler, **kw):
+    column = compiler.process(
+        list(element.clauses)[0],
+        **kw
+    )
+    return f"lower(TRIM(BOTH FROM {column}))"
 def utcnow():
     # Store UTC as naive datetimes consistently because the SQL columns use timezone=False.
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -116,7 +137,7 @@ class PatientHospitalLink(Base):
 Index(
     "uq_patient_hospital_mrn_normalized",
     PatientHospitalLink.hospital_id,
-    func.lower(func.trim(PatientHospitalLink.local_patient_id)),
+    NormalizedMRN(PatientHospitalLink.local_patient_id),
     unique=True,
     postgresql_where=text(
         "local_patient_id IS NOT NULL AND trim(local_patient_id) <> ''"
