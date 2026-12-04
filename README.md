@@ -35,6 +35,12 @@ Configure secrets and environment-specific values outside source control. Do not
 For local PostgreSQL development, set a valid `DATABASE_URL` in your local environment. Configure payment-provider credentials only in a secure environment variable store.
 
 ## Security and privacy
+
+- Hospital staff registration is disabled unless `STAFF_KEY` is explicitly configured. Use a long, randomly generated value and never commit it.
+- Chat history is scoped to the authenticated user's hospital. Accounts without a hospital association can only read their own chat messages.
+- Use the exact `Bearer <token>` authorization scheme for authenticated API requests.
+
+
 - Do not use real patient data in this prototype.
 - Use synthetic test data only.
 - Keep database files, backups, archives, logs, and credentials out of Git.
