@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, 
 from sqlalchemy.orm import declarative_base, sessionmaker
 from pathlib import Path
 
-STAFF_KEY = os.getenv("STAFF_KEY", "demo-staff")  # change in production
+STAFF_KEY = os.getenv("STAFF_KEY")  # unset by default; staff provisioning must be explicitly configured
 PAYSTACK_SECRET = os.getenv("PAYSTACK_SECRET", "")  # empty = simulated payments
 APP_URL = os.getenv("APP_URL", "http://localhost:8000")  # Paystack redirects back here
 URL = os.getenv("DATABASE_URL", "sqlite:///./aledoc.db")
@@ -62,8 +62,12 @@ def db():
     finally: s.close()
 def hash_pw(p, salt): return hashlib.pbkdf2_hmac("sha256", p.encode(), salt.encode(), 100_000).hex()
 def me(authorization: str = Header(""), s=Depends(db)):
-    u = s.query(User).filter(User.token == authorization.replace("Bearer ", "")).first() if authorization else None
-    if not u: raise HTTPException(401, "Not logged in")
+    scheme, separator, token = authorization.partition(" ")
+    if not separator or scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(401, "Not logged in")
+    u = s.query(User).filter(User.token == token.strip()).first()
+    if not u:
+        raise HTTPException(401, "Not logged in")
     return u
 def log(s, u, action): s.add(Item(user_id=u.id, kind="activity", text=action)); s.commit()
 def row(i): return {"id": i.id, "a": i.a, "b": i.b, "c": i.c, "d": i.d, "text": i.text, "at": i.created.isoformat()}
@@ -76,7 +80,8 @@ class Profile(BaseModel): language: Optional[str] = None; hospital_id: Optional[
 class Record(BaseModel): title: str; note: str = ""
 class Lab(BaseModel): test: str; value: float; unit: str = ""
 class Vitals(BaseModel): weight_kg: float; height_cm: float
-class Msg(BaseModel): text: str
+class Msg(BaseModel):
+    text: str
 class Pay(BaseModel): consultant_id: int
 
 @app.post("/api/register")
@@ -85,7 +90,12 @@ def register(r: Reg, s=Depends(db)):
     salt = secrets.token_hex(8); tok = secrets.token_hex(24)
     u = User(uid="ALD-" + secrets.token_hex(3).upper(), name=r.name, email=r.email.lower(), salt=salt, pw=hash_pw(r.password, salt), token=tok)
     if r.staff_key:
-        if r.staff_key != STAFF_KEY or not s.get(Hospital, r.hospital_id or 0): raise HTTPException(403, "Invalid staff key or hospital")
+        if (
+            not STAFF_KEY
+            or not hmac.compare_digest(r.staff_key, STAFF_KEY)
+            or not s.get(Hospital, r.hospital_id or 0)
+        ):
+            raise HTTPException(403, "Invalid staff key or hospital")
         u.staff_hospital_id = u.hospital_id = r.hospital_id
     s.add(u); s.commit(); log(s, u, "Registered"); return {"token": tok, "uid": u.uid}
 @app.post("/api/login")
@@ -151,11 +161,39 @@ def dashboard(u=Depends(me), s=Depends(db)):
 
 @app.get("/api/chat/{room}")
 def chat(room: str, u=Depends(me), s=Depends(db)):
-    out = s.query(Item, User).join(User, User.id == Item.user_id).filter(Item.kind == "chat", Item.a == room).order_by(Item.id.desc()).limit(50).all()
-    return [{"who": usr.name, "text": i.text, "at": i.created.isoformat()} for i, usr in reversed(out)]
+    # Hospital members can only read messages from users in the same hospital.
+    # Accounts without a hospital association are restricted to their own messages.
+    query = s.query(Item, User).join(User, User.id == Item.user_id).filter(
+        Item.kind == "chat",
+        Item.a == room,
+    )
+    hospital_id = u.staff_hospital_id or u.hospital_id
+    if hospital_id is not None:
+        query = query.filter(User.hospital_id == hospital_id)
+    else:
+        query = query.filter(Item.user_id == u.id)
+
+    messages = query.order_by(Item.id.desc()).limit(50).all()
+    return [
+        {"who": author.name, "text": item.text, "at": item.created.isoformat()}
+        for item, author in reversed(messages)
+    ]
+
+
 @app.post("/api/chat/{room}")
 def post_chat(room: str, m: Msg, u=Depends(me), s=Depends(db)):
-    s.add(Item(user_id=u.id, kind="chat", a=room, text=m.text[:500])); s.commit(); return {"ok": True}
+    room = room.strip()
+    message = m.text.strip()
+    if not room or len(room) > 80:
+        raise HTTPException(400, "Invalid chat room")
+    if not message:
+        raise HTTPException(400, "Message cannot be empty")
+    if len(message) > 500:
+        raise HTTPException(400, "Message cannot exceed 500 characters")
+
+    s.add(Item(user_id=u.id, kind="chat", a=room, text=message))
+    s.commit()
+    return {"ok": True}
 
 class Consent(BaseModel): grant: bool
 @app.post("/api/my-referrals/{rid}/consent")
